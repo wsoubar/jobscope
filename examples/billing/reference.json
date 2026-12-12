@@ -1,0 +1,11 @@
+{
+  "relations": [
+    {"origin": "step:BILLING/CALC", "type": "executes", "destination": "program:BILLCALC", "annotation": "billing.jcl:2 nomeia o programa."},
+    {"origin": "step:BILLING/CALC", "type": "reads", "destination": "dataset:DEMO.CUSTOMERS", "annotation": "billing.jcl:3 declara CUSTOMR. calc.cbl:6,9 vincula o arquivo e abre para entrada."},
+    {"origin": "step:BILLING/CALC", "type": "writes", "destination": "dataset:DEMO.INVOICES", "annotation": "billing.jcl:4 declara INVOICE. calc.cbl:7,10 vincula o arquivo e abre para saída."},
+    {"origin": "step:BILLING/POST", "type": "executes", "destination": "program:BILLPOST", "annotation": "billing.jcl:5 nomeia o programa."},
+    {"origin": "step:BILLING/POST", "type": "reads", "destination": "dataset:DEMO.INVOICES", "annotation": "billing.jcl:6 declara BILLIN. post.cbl:6,9 vincula o arquivo e abre para entrada."},
+    {"origin": "step:BILLING/POST", "type": "writes", "destination": "dataset:DEMO.LEDGER", "annotation": "billing.jcl:7 declara LEDGER. post.cbl:7,10 vincula o arquivo e abre para saída."},
+    {"origin": "step:BILLING/CALC", "type": "feeds", "destination": "step:BILLING/POST", "annotation": "CALC precede POST no mesmo job e produz DEMO.INVOICES, que POST abre para leitura."}
+  ]
+}
