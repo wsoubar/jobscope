@@ -1,54 +1,60 @@
 # JobScope
 
-Projeto de portfólio de engenharia de IA aplicada. O JobScope lê fontes sintéticas de um sistema de faturamento COBOL/JCL e gera um mapa auditável de dependências em JSON pela CLI.
+O JobScope inventaria jobs e etapas COBOL/JCL, extrai relações com evidências e prepara uma revisão humana. A CLI gera JSON, Markdown com Mermaid e CSV. O fluxo é local e usa apenas a biblioteca padrão do Python 3.10 ou superior.
 
 ## Demonstração
 
-Requer Python 3.10 ou superior. Execute na raiz do repositório. O fluxo determinístico, a simulação e os testes usam apenas a biblioteca padrão.
+Execute na raiz do repositório. Gere os artefatos fora do repositório e abra o Markdown em um leitor com suporte a Mermaid.
 
 ```sh
-python3 -m jobscope map examples/billing/source
-python3 -m jobscope evaluate examples/billing/source \
-  --reference examples/billing/reference.json \
-  --simulation examples/billing/simulated.json
+saida=$(mktemp -d)
+fonte=examples/billing/source
+
+python3 -m jobscope map "$fonte" > "$saida/mapa.json"
+python3 -m jobscope report "$saida/mapa.json" > "$saida/mapa.md"
+python3 -m jobscope review-export "$saida/mapa.json" > "$saida/revisao.csv"
+
+python3 -m jobscope review-import "$saida/mapa.json" examples/billing/review.csv \
+  --source "$fonte" > "$saida/mapa-revisado.json"
+python3 -m jobscope report "$saida/mapa-revisado.json" > "$saida/mapa-revisado.md"
+
+python3 -m jobscope evaluate "$fonte" --reference examples/billing/reference.json
 python3 -m unittest discover -s tests -v
 ```
 
-O exemplo tem um job de faturamento. A etapa `CALC` lê clientes e gera faturas. A etapa `POST` lê as faturas e gera o razão contábil. O [gabarito manual](examples/billing/reference.json) explica a evidência de cada relação esperada.
+A revisão incluída demonstra o formato com decisões escritas para o exemplo sintético. Para fazer sua revisão, preencha o CSV exportado e passe esse arquivo a `review-import` no lugar do exemplo. Os comandos escrevem na saída padrão. Use caminhos diferentes para o mapa original e o revisado.
 
-| Avaliação no mesmo gabarito | Corretas | Falsas | Ausentes |
-| --- | ---: | ---: | ---: |
-| Regras | 6 | 0 | 1 |
-| Regras com sugestões simuladas | 7 | 1 | 0 |
+## Mapa e revisão
 
-A resposta simulada sugere corretamente `CALC → POST`. Ela também inverte esse fluxo usando linhas reais. Essa conclusão é falsa no gabarito e continua pendente de revisão. Uma terceira sugestão cita a linha 99 de um arquivo com 11 linhas. Ela é rejeitada como evidência inválida e contabilizada separadamente.
+O JSON contém `schema_version`, `jobs`, `facts` e `pending`. O inventário guarda a ordem das etapas, o programa ou PROC observado, os DDs e a condição `COND` declarada quando reconhecida. Cada evidência contém caminho relativo à raiz de fontes, intervalo inclusivo a partir de 1 e trecho literal. O mapa registra declarações estáticas. O modo de abertura COBOL indica a direção declarada. A execução efetiva depende do ambiente e das condições do job.
 
-## Mapa e avaliação
+O mapa revisado preserva a extração e acrescenta `reviews` e `reviewed_relations`. A lista efetiva inclui também fatos sem decisão. Consulte `reviews` para distinguir as relações avaliadas. O Markdown mostra um diagrama por job, seguido das tabelas de etapas, relações e pendências. Uma aresta tracejada representa uma pendência em aberto com os dois extremos conhecidos.
 
-As entidades usam identificadores `step:JOB/ETAPA`, `program:PROGRAMA` e `dataset:DATASET`. Cada relação traz origem, destino, tipo, método e evidências com caminho relativo à pasta de fontes, intervalo inclusivo de linhas a partir de 1 e trecho literal.
+No CSV UTF-8, preserve os identificadores e as evidências exportadas. Preencha `decision` e `justification`, mantendo em branco a decisão dos itens que ainda não examinou.
 
-- `facts` reúne as relações determinísticas `executes`, `reads` e `writes`.
-- `suggestions` reúne inferências com justificativa e `review_status: pending`. O tipo `feeds` representa uma hipótese de fluxo de dados de uma etapa anterior para outra.
-- `rejected_suggestions` preserva as propostas com estrutura inválida, evidência inválida ou duplicação de um fato.
-- A avaliação compara triplas de origem, tipo e destino. Ela lista as relações corretas, falsas e ausentes para cada abordagem. A classificação depende da cobertura do gabarito manual. A validação do trecho confirma a citação. A revisão humana avalia se a citação sustenta a conclusão.
+| Decisão | Efeito |
+| --- | --- |
+| `confirmed` | Registra a confirmação. |
+| `qualified` | Registra a confirmação com a condição ou ressalva descrita na justificativa. |
+| `corrected` | Substitui um fato ou resolve uma pendência com a relação indicada em `new_origin`, `new_type` e `new_destination`. |
+| `contradicted` | Retira a relação da lista efetiva ou registra a rejeição da pendência. |
+| `insufficient` | Registra que falta evidência e mantém uma pendência em aberto. |
+| `added` | Em uma linha `new` sem identificador, acrescenta uma relação com os três campos `new_*` ou uma anotação com esses campos vazios. |
+
+Use `extra_evidence` para citar uma ou mais fontes. Exemplo de célula JSON:
+
+```json
+[{"path":"billing.jcl","start_line":12,"end_line":15},{"path":"invoice.cpy","start_line":1,"end_line":3}]
+```
+
+A CLI verifica as referências contra a mesma raiz fornecida a `map`. Ela recupera os trechos diretamente dos arquivos e rejeita linhas inexistentes, fontes fora da raiz, IDs desconhecidos, duplicatas e revisões inválidas. Validade da citação e correção da conclusão são verificações distintas.
+
+## Avaliação do exemplo sintético
+
+O [gabarito manual](examples/billing/reference.json) descreve 10 relações de faturamento. A extração identifica **7 corretas, 0 falsas e 3 ausentes**. As três ausentes são o fluxo entre duas etapas e a leitura e gravação do utilitário de ordenação. A revisão de exemplo acrescenta essas três relações. O extrator abre uma pendência pela fonte do utilitário, uma pelos cartões de controle e uma pela PROC sem expansão. A revisão também cruza o filtro de posição no JCL com o campo correspondente no copybook e deixa a semântica do valor pendente de confirmação.
 
 ## Subconjunto suportado
 
-- **JCL.** Declarações nomeadas `//NOME JOB`, `//ETAPA EXEC PGM=NOME` e `//DDNAME DD DSN=DATASET`, cada uma em uma linha. O `PGM` e o `DSN` precisam ser o primeiro operando. O dataset deve ser literal. O JobScope usa a declaração DD da própria etapa e trata nomes de job e de etapa como identificadores únicos no corpus.
-- **COBOL.** Um `PROGRAM-ID. NOME.` por arquivo e uma declaração `SELECT ARQUIVO ASSIGN TO DDNAME.` por linha na seção `FILE-CONTROL`. Na `PROCEDURE DIVISION.`, reconhece `OPEN INPUT|OUTPUT|I-O|EXTEND ARQUIVO` com um arquivo por linha. `I-O` indica leitura e gravação, e `EXTEND` indica gravação. A direção representa o modo de abertura declarado.
-- O analisador aceita fontes UTF-8 com extensões `.jcl`, `.cbl` e `.cob`. O COBOL sintético usa texto sem numeração de colunas. A associação ao dataset exige programa, `SELECT` e DD sem ambiguidade. A execução explícita da etapa é registrada mesmo quando o fonte do programa está ausente.
-- O MVP deixa para etapas futuras formato fixo COBOL, `COPY`, chamadas dinâmicas, instruções multilinha, múltiplos arquivos no mesmo `OPEN`, expansão de PROC e INCLUDE, substituição de símbolos, DD concatenados e análise de condições ou execução efetiva. Use somente o subconjunto descrito. A interface web fica para uma etapa posterior.
-
-## Integração com modelo
-
-Configure `--model-command` com o comando de um adaptador que use o modelo de sua escolha. O JobScope executa o comando sem shell e envia pela entrada padrão um objeto JSON com instruções, esquema de resposta, fontes numeradas e fatos. O adaptador deve devolver pela saída padrão um único objeto JSON com uma lista `suggestions`. Cada sugestão contém `origin`, `destination`, `type`, `rationale` e `evidence`. Cada evidência contém `path`, `start_line`, `end_line` e `snippet`. O adaptador gerencia o provedor, a configuração e as credenciais. O [JSON simulado](examples/billing/simulated.json) exemplifica o contrato de resposta.
-
-```sh
-python3 -m jobscope evaluate examples/billing/source \
-  --reference examples/billing/reference.json \
-  --model-command 'python3 /caminho/do/adaptador.py'
-```
-
-A CLI valida os campos, exige dois intervalos de evidência distintos e verifica se os caminhos, linhas e trechos correspondem às fontes carregadas. O prazo de execução do adaptador é de 120 segundos.
-
-A demonstração é **simulada**. O protocolo do adaptador foi exercitado com um subprocesso de teste que devolve a resposta sintética. A opção `--model-command` identifica a origem como `model_adapter`. A validação com um modelo real e o registro de erros de um modelo real estão pendentes.
+- **JCL.** Declarações `JOB`, `EXEC` e `DD`, com continuação de operandos após vírgula. Reconhece `PGM`, referências literais a PROC com ou sem `PROC=`, `COND` simples e DD com `DSN` literal como primeiro operando, inclusive geração relativa. Preserva cartões inline em `DD *` como evidência. Jobs precisam de nomes únicos no corpus e etapas precisam de nomes únicos no job.
+- **COBOL.** Fontes UTF-8 `.cbl` e `.cob`, sem numeração de colunas, um `PROGRAM-ID` por arquivo, `SELECT ARQUIVO ASSIGN TO DDNAME.` no `FILE-CONTROL` e `OPEN INPUT|OUTPUT|I-O|EXTEND ARQUIVO` com um arquivo por linha. A associação requer programa, SELECT e DD sem ambiguidade. Copybooks `.cpy` são aceitos como evidência de revisão.
+- **Limites.** Expansão de PROC e INCLUDE, símbolos JCL, resolução física de gerações, formato fixo COBOL/JCL com numeração, expansão de copybooks, interpretação de cartões de utilitários e avaliação de condições ficam fora do subconjunto. O inventário registra as declarações reconhecidas e as lacunas detectadas. A ausência de pendência não garante cobertura de construções que o parser ainda não reconhece.

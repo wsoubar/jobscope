@@ -6,6 +6,9 @@
     {"origin": "step:BILLING/POST", "type": "executes", "destination": "program:BILLPOST", "annotation": "billing.jcl:5 nomeia o programa."},
     {"origin": "step:BILLING/POST", "type": "reads", "destination": "dataset:DEMO.INVOICES", "annotation": "billing.jcl:6 declara BILLIN. post.cbl:6,9 vincula o arquivo e abre para entrada."},
     {"origin": "step:BILLING/POST", "type": "writes", "destination": "dataset:DEMO.LEDGER", "annotation": "billing.jcl:7 declara LEDGER. post.cbl:7,10 vincula o arquivo e abre para saída."},
-    {"origin": "step:BILLING/CALC", "type": "feeds", "destination": "step:BILLING/POST", "annotation": "CALC precede POST no mesmo job e produz DEMO.INVOICES, que POST abre para leitura."}
+    {"origin": "step:BILLING/CALC", "type": "feeds", "destination": "step:BILLING/POST", "annotation": "CALC precede POST no mesmo job e produz DEMO.INVOICES, que POST abre para leitura."},
+    {"origin": "step:BILLING/FILTER", "type": "executes", "destination": "program:SORT", "annotation": "billing.jcl:8 declara o utilitário."},
+    {"origin": "step:BILLING/FILTER", "type": "reads", "destination": "dataset:DEMO.INVOICES", "annotation": "billing.jcl:8,10,12-15 identifica SORTIN como entrada do utilitário."},
+    {"origin": "step:BILLING/FILTER", "type": "writes", "destination": "dataset:DEMO.APPROVED", "annotation": "billing.jcl:8,11-15 identifica SORTOUT como saída do utilitário."}
   ]
 }
